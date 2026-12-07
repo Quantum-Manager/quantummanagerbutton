@@ -118,19 +118,36 @@ class QuantumManagerButton extends CMSPlugin
 
 		if ($task === 'prepareforcontent')
 		{
-			if (!isset($data['params'], $data['scope']))
+			if (!isset($data['params'], $data['scope'], $data['path']))
 			{
 				$app->close();
 			}
 
-			$scope           = $data['scope'];
-			$params          = json_decode($data['params'], JSON_OBJECT_AS_ARRAY);
-			$file            = QuantummanagerHelper::preparePath($data['path'], false, $scope, true);
-			$name            = explode('/', $file);
-			$filename        = end($name);
-			$type            = explode('.', $file);
-			$filetype        = end($type);
-			$filesize        = filesize(JPATH_ROOT . '/' . $file);
+			$scope  = $data['scope'];
+			$params = json_decode($data['params'], JSON_OBJECT_AS_ARRAY);
+
+			if (!is_array($params) || !isset($params['files']) || !is_array($params['files']))
+			{
+				throw new \InvalidArgumentException('Invalid file selection.', 403);
+			}
+
+			$path      = QuantummanagerHelper::preparePath($data['path'], false, $scope, true);
+			$directory = JPATH_ROOT . '/' . $path;
+			$files     = [];
+
+			// Validate the whole selection before reading any file metadata.
+			foreach ($params['files'] as $item)
+			{
+				if (!is_array($item) || !array_key_exists('file', $item))
+				{
+					throw new \InvalidArgumentException('Invalid file selection.', 403);
+				}
+
+				QuantummanagerHelper::checkFileName($item['file'], $directory);
+				$item['path'] = ($path === '' ? '' : $path . '/') . $item['file'];
+				$files[] = $item;
+			}
+
 			$scopesTemplate  = $this->params->get('scopes', ButtonHelper::defaultValues());
 			$scopesCustom    = $this->params->get('customscopes', []);
 			$variables       = [];
@@ -161,9 +178,15 @@ class QuantumManagerButton extends CMSPlugin
 
 					if (empty($scopesTemplateCurrent->templatelist))
 					{
-						foreach ($params['files'] as $item)
+						foreach ($files as $item)
 						{
-							$file     = QuantummanagerHelper::preparePath($data['path'], false, $scope, true) . $item['file'];
+							$file = $item['path'];
+
+							if (!is_file(JPATH_ROOT . '/' . $file))
+							{
+								continue;
+							}
+
 							$name     = explode('/', $file);
 							$filename = end($name);
 							$type     = explode('.', $file);
@@ -232,16 +255,16 @@ class QuantumManagerButton extends CMSPlugin
 								}
 
 								$variablesForTemplate = [];
-								foreach ($params['files'] as $item)
+								foreach ($files as $item)
 								{
-									$file = QuantummanagerHelper::preparePath($data['path'], false, $scope, true) . DIRECTORY_SEPARATOR . $item['file'];
+									$file = $item['path'];
 
-									if (!file_exists(JPATH_ROOT . DIRECTORY_SEPARATOR . $file))
+									if (!is_file(JPATH_ROOT . '/' . $file))
 									{
 										continue;
 									}
 
-									$name     = explode(DIRECTORY_SEPARATOR, $file);
+									$name     = explode('/', $file);
 									$filename = end($name);
 									$type     = explode('.', $file);
 									$filetype = end($type);
